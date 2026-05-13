@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Obsidian</title>
+  <link rel="stylesheet" href="static/css/main.css"/>
+</head>
+<body>
+
+<!-- Profile Selector -->
+<div id="profilesPage" class="profiles-page" style="display:none">
+  <div style="font-size:32px;font-weight:900;color:var(--accent);
+              font-style:italic;margin-bottom:12px">OBSIDIAN</div>
+  <div class="profiles-title">Who's watching?</div>
+  <div class="profiles-grid" id="profilesGrid"></div>
+  <button class="btn btn-ghost" onclick="showManageProfiles()">
+    Manage Profiles
+  </button>
+</div>
+
+<!-- Main App -->
+<div id="mainApp" style="display:none">
+
+  <!-- Navbar -->
+  <nav class="navbar" id="navbar">
+    <div class="navbar-left">
+      <div class="navbar-logo" onclick="window.location.href='index.html'"
+           style="cursor:pointer">OBSIDIAN</div>
+      <div class="navbar-links">
+        <button class="navbar-link active"
+                onclick="window.location.href='index.html'">Home</button>
+        <button class="navbar-link"
+                onclick="window.location.href='browse.html?type=series'">TV Shows</button>
+        <button class="navbar-link"
+                onclick="window.location.href='browse.html?type=movie'">Movies</button>
+        <button class="navbar-link"
+                onclick="window.location.href='browse.html?watchlist=1'">My List</button>
+      </div>
+    </div>
+    <div class="navbar-right">
+      <button class="nav-search-btn"
+              onclick="window.location.href='browse.html'">🔍</button>
+      <div class="profile-menu" id="profileMenu">
+        <button class="profile-btn" onclick="toggleProfileMenu()">
+          <div class="profile-avatar" id="navProfileAvatar"></div>
+          <span id="navProfileName"></span>
+          ▾
+        </button>
+        <div class="profile-dropdown" id="profileDropdown">
+          <div id="profileDropdownList"></div>
+          <div class="dropdown-divider"></div>
+          <button class="profile-dropdown-item"
+                  onclick="window.location.href='browse.html?watchlist=1'">
+            📋 My List
+          </button>
+          <button class="profile-dropdown-item"
+                  onclick="showPlansModal()">
+            💳 Manage Plan
+          </button>
+          <div class="dropdown-divider"></div>
+          <button class="profile-dropdown-item" onclick="backToProfiles()">
+            👥 Switch Profile
+          </button>
+          <button class="profile-dropdown-item" onclick="logout()">
+            ⏻ Sign out
+          </button>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Content -->
+  <div id="homeLoader" class="loader" style="padding-top:100px">
+    <div class="spinner"></div>
+  </div>
+
+  <div id="homeContent" style="display:none">
+    <!-- Hero -->
+    <div class="hero" id="heroSection">
+      <div class="hero-bg" id="heroBg"></div>
+      <div class="hero-gradient"></div>
+      <div class="hero-content" id="heroContent"></div>
+    </div>
+
+    <!-- Rows -->
+    <div style="margin-top:24px" id="contentRows"></div>
+  </div>
+</div>
+
+<!-- Plans modal -->
+<div class="modal-overlay" id="plansModal"
+     style="display:none" onclick="closeModal('plansModal', event)">
+  <div class="modal" style="max-width:680px">
+    <div class="modal-header">
+      Choose your plan
+      <button class="modal-close"
+              onclick="document.getElementById('plansModal').style.display='none'">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px"
+           id="planCards"></div>
+      <div id="plansCurrentPlan"
+           style="text-align:center;font-size:14px;color:var(--text-muted);margin-bottom:16px">
+      </div>
+      <button class="btn btn-primary" style="width:100%" onclick="selectPlan()">
+        Confirm Plan
+      </button>
+      <div class="auth-error" id="planError" style="text-align:center;margin-top:8px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Manage profiles modal -->
+<div class="modal-overlay" id="manageProfilesModal"
+     style="display:none" onclick="closeModal('manageProfilesModal', event)">
+  <div class="modal">
+    <div class="modal-header">
+      Manage Profiles
+      <button class="modal-close"
+              onclick="document.getElementById('manageProfilesModal').style.display='none'">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="manageProfilesList"></div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <input id="newProfileName" type="text" placeholder="New profile name"
+               style="flex:1;padding:10px;background:var(--bg-3);border:1px solid var(--border);
+                      border-radius:4px;color:var(--text);font-family:inherit;font-size:14px;outline:none"/>
+        <label style="display:flex;align-items:center;gap:6px;font-size:14px;
+                       color:var(--text-muted);cursor:pointer">
+          <input type="checkbox" id="newProfileKids"/> Kids
+        </label>
+        <button class="btn btn-primary btn-sm" onclick="addProfile()">Add</button>
+      </div>
+      <div class="auth-error" id="profileError"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="static/js/api.js"></script>
+<script>
+  if (!isLoggedIn()) window.location.href = "login.html";
+
+  let selectedPlan = null;
+
+  // --- Init ||||||||||||||
+  async function init() {
+    // If no profile selected — show profile selector
+    if (!hasProfile()) {
+      showProfileSelector();
+    } else {
+      showMainApp();
+    }
+  }
+
+  // --- Profile selector ------------
+  async function showProfileSelector() {
+    document.getElementById("profilesPage").style.display = "flex";
+    document.getElementById("mainApp").style.display      = "none";
+
+    const [, profiles] = await apiGetProfiles();
+    const grid = document.getElementById("profilesGrid");
+
+    grid.innerHTML = profiles.map(p => `
+      <div class="profile-select-card" onclick="selectProfile(${JSON.stringify(p).replace(/"/g, '&quot;')})">
+        <div class="profile-select-avatar">
+          ${p.avatar_url
+            ? `<img src="${p.avatar_url}" style="width:100%;height:100%;object-fit:cover"/>`
+            : p.name[0].toUpperCase()}
+        </div>
+        <div class="profile-select-name">${p.name}</div>
+      </div>`).join("") + `
+      <div class="profile-select-card" onclick="showManageProfiles()">
+        <div class="profile-select-avatar profile-select-add">＋</div>
+        <div class="profile-select-name">Add Profile</div>
+      </div>`;
+  }
+
+  function selectProfile(profile) {
+    setProfile(profile);
+    showMainApp();
+  }
+
+  function backToProfiles() {
+    setProfile(null);
+    showProfileSelector();
+  }
+
+  // --- Main app --------------------
+  async function showMainApp() {
+    document.getElementById("profilesPage").style.display = "none";
+    document.getElementById("mainApp").style.display      = "block";
+
+    const profile = getProfile();
+    document.getElementById("navProfileAvatar").textContent =
+      profile.name[0].toUpperCase();
+    document.getElementById("navProfileName").textContent =
+      profile.name;
+
+    // Navbar scroll effect
+    window.addEventListener("scroll", () => {
+      const navbar = document.getElementById("navbar");
+      if (navbar) navbar.classList.toggle("scrolled", window.scrollY > 50);
+    });
+
+    loadHome();
+  }
+
+  // --- Load home -------------------
+  async function loadHome() {
+    document.getElementById("homeLoader").style.display  = "flex";
+    document.getElementById("homeContent").style.display = "none";
+
+    // Load all data in parallel
+    const [
+      [, featured],
+      [, continueWatching],
+      [, newReleases],
+      [, trending],
+      [, topRated],
+      [, recommendations],
+      [, genres],
+    ] = await Promise.all([
+      apiGetFeatured(),
+      apiGetContinueWatching(),
+      apiGetNewReleases(),
+      apiGetTrending(),
+      apiGetTopRated(),
+      apiGetRecommendations(),
+      apiGetGenres(),
+    ]);
+
+    document.getElementById("homeLoader").style.display  = "none";
+    document.getElementById("homeContent").style.display = "block";
+
+    // Hero — use first featured item
+    if (Array.isArray(featured) && featured.length) {
+      renderHero(featured[0]);
+    }
+
+    // Content rows
+    let rowsHTML = "";
+
+    if (Array.isArray(continueWatching) && continueWatching.length) {
+      rowsHTML += contentRowHTML("Continue Watching", continueWatching, true);
+    }
+
+    if (Array.isArray(recommendations) && recommendations.length) {
+      rowsHTML += contentRowHTML("Recommended For You", recommendations);
+    }
+
+    if (Array.isArray(trending) && trending.length) {
+      rowsHTML += contentRowHTML("Trending Now", trending);
+    }
+
+    if (Array.isArray(newReleases) && newReleases.length) {
+      rowsHTML += contentRowHTML(
+        "New Releases", newReleases, false,
+        "browse.html"
+      );
+    }
+
+    if (Array.isArray(featured) && featured.length) {
+      rowsHTML += contentRowHTML(
+        "Featured", featured, false,
+        "browse.html"
+      );
+    }
+
+    if (Array.isArray(topRated) && topRated.length) {
+      rowsHTML += contentRowHTML("Top Rated", topRated);
+    }
+
+    // Genre rows — pick first 3 genres with content
+    if (Array.isArray(genres)) {
+      let genreCount = 0;
+      for (const g of genres) {
+        if (genreCount >= 3) break;
+        const [, genreContent] = await apiGetByGenre(g.name);
+        if (Array.isArray(genreContent) && genreContent.length) {
+          rowsHTML += contentRowHTML(
+            g.name, genreContent, false,
+            `browse.html?genre=${encodeURIComponent(g.name)}`
+          );
+          genreCount++;
+        }
+      }
+    }
+
+    document.getElementById("contentRows").innerHTML = rowsHTML || `
+      <div style="text-align:center;padding:60px;color:var(--text-muted)">
+        <div style="font-size:48px;margin-bottom:16px">🎬</div>
+        <div style="font-size:20px">No content yet.</div>
+        <div style="font-size:14px;margin-top:8px">Add content via the admin panel.</div>
+      </div>`;
+  }
+
+  // --- Hero ||||||||||||||
+  function renderHero(content) {
+    const bg = document.getElementById("heroBg");
+    if (content.backdrop_url) {
+      bg.innerHTML = `<img src="${content.backdrop_url}" alt="${content.title}"/>`;
+    } else {
+      bg.style.background = "linear-gradient(135deg,#0a0a0a 0%,#1a1a2e 50%,#16213e 100%)";
+    }
+
+    document.getElementById("heroContent").innerHTML = `
+      <div class="hero-badge">
+        ${content.is_featured ? "✦ FEATURED" : ""}
+        ${content.content_type.toUpperCase()}
+      </div>
+      <div class="hero-title">${content.title}</div>
+      <div class="hero-meta">
+        ${content.release_year ? `<span>${content.release_year}</span>` : ""}
+        ${content.rating ? `<span class="hero-rating-badge">${content.rating}</span>` : ""}
+        ${content.duration ? `<span>${formatDuration(content.duration)}</span>` : ""}
+        ${content.avg_rating ? `<span>★ ${content.avg_rating}</span>` : ""}
+      </div>
+      <div class="hero-genres">
+        ${(content.genres || []).map(g => `<span class="genre-pill">${g}</span>`).join("")}
+      </div>
+      <div class="hero-desc">${content.description || ""}</div>
+      <div class="hero-actions">
+        <button class="btn btn-play"
+                onclick="window.location.href='watch.html?id=${content.id}'">
+          ▶ Play
+        </button>
+        <button class="btn btn-more"
+                onclick="window.location.href='watch.html?id=${content.id}'">
+          ℹ More Info
+        </button>
+        ${content.accessible === false
+          ? `<div style="display:flex;align-items:center;gap:8px;
+                         background:rgba(0,0,0,0.6);border-radius:4px;padding:8px 16px;
+                         font-size:13px;color:var(--text-muted)">
+               🔒 Requires ${content.min_plan} plan
+             </div>`
+          : ""}
+      </div>`;
+  }
+
+  // --- Profile dropdown ------------
+  function toggleProfileMenu() {
+    document.getElementById("profileDropdown").classList.toggle("open");
+  }
+
+  // Close dropdown on outside click
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".profile-menu")) {
+      document.getElementById("profileDropdown")?.classList.remove("open");
+    }
+  });
+
+  async function renderProfileDropdown() {
+    const [, profiles] = await apiGetProfiles();
+    const current      = getProfile();
+    const list         = document.getElementById("profileDropdownList");
+
+    list.innerHTML = profiles.map(p => `
+      <button class="profile-dropdown-item ${p.id === current?.id ? 'active' : ''}"
+              onclick="selectProfile(${JSON.stringify(p).replace(/"/g, '&quot;')});
+                       document.getElementById('profileDropdown').classList.remove('open')">
+        <div class="profile-avatar" style="width:26px;height:26px;font-size:11px">
+          ${p.name[0].toUpperCase()}
+        </div>
+        ${p.name}
+        ${p.id === current?.id ? " ✓" : ""}
+      </button>`).join("");
+  }
+
+  // --- Plans modal -----------------
+  async function showPlansModal() {
+    document.getElementById("plansModal").style.display = "flex";
+    document.getElementById("profileDropdown").classList.remove("open");
+
+    const [, plans] = await apiGetPlans();
+    const [, sub]   = await apiGetMySubscription();
+    const user      = getUser();
+
+    selectedPlan = sub.plan || "free";
+
+    document.getElementById("plansCurrentPlan").textContent =
+      `Current plan: ${sub.plan || "free"} ${sub.expires_at ? `· Expires ${new Date(sub.expires_at).toLocaleDateString()}` : ""}`;
+
+    document.getElementById("planCards").innerHTML = plans.map(p => `
+      <div class="plan-card ${p.plan === selectedPlan ? 'selected' : ''}"
+           onclick="pickPlan('${p.plan}', this)">
+        <div class="plan-card-name">${p.name}</div>
+        <div class="plan-card-price">${p.price_str}</div>
+        ${p.perks.map(perk => `<div class="plan-card-perk">✓ ${perk}</div>`).join("")}
+      </div>`).join("");
+  }
+
+  function pickPlan(plan, el) {
+    selectedPlan = plan;
+    document.querySelectorAll(".plan-card").forEach(c => c.classList.remove("selected"));
+    el.classList.add("selected");
+  }
+
+  async function selectPlan() {
+    if (!selectedPlan) return;
+    const err = document.getElementById("planError");
+    err.textContent = "";
+
+    const [status, data] = await apiSubscribe(selectedPlan);
+    if (status === 200) {
+      document.getElementById("plansModal").style.display = "none";
+      showToast(`${data.message} 🎉`, "success");
+      // Refresh user data
+      const [, user] = await apiMe();
+      setUser(user);
+    } else {
+      err.textContent = data.detail || "Failed.";
+    }
+  }
+
+  // --- Manage profiles modal -------
+  async function showManageProfiles() {
+    document.getElementById("manageProfilesModal").style.display = "flex";
+    document.getElementById("newProfileName").value  = "";
+    document.getElementById("profileError").textContent = "";
+    renderManageProfiles();
+  }
+
+  async function renderManageProfiles() {
+    const [, profiles] = await apiGetProfiles();
+    const current      = getProfile();
+    const list         = document.getElementById("manageProfilesList");
+
+    list.innerHTML = profiles.map(p => `
+      <div style="display:flex;align-items:center;gap:12px;padding:10px 0;
+                  border-bottom:1px solid var(--border)">
+        <div class="profile-avatar"
+             style="width:40px;height:40px;font-size:16px;border-radius:4px">
+          ${p.name[0].toUpperCase()}
+        </div>
+        <div style="flex:1;font-size:15px">${p.name}</div>
+        ${p.is_kids ? '<span style="font-size:12px;color:var(--text-muted)">KIDS</span>' : ""}
+        ${profiles.length > 1
+          ? `<button onclick="deleteProfile(${p.id})"
+                     style="background:none;border:none;color:var(--text-muted);
+                            cursor:pointer;font-size:13px">Remove</button>`
+          : ""}
+      </div>`).join("");
+  }
+
+  async function addProfile() {
+    const name  = document.getElementById("newProfileName").value.trim();
+    const isKids= document.getElementById("newProfileKids").checked;
+    const err   = document.getElementById("profileError");
+    err.textContent = "";
+    if (!name) { err.textContent = "Enter a name."; return; }
+
+    const [status, data] = await apiCreateProfile(name, isKids);
+    if (status === 201) {
+      document.getElementById("newProfileName").value = "";
+      renderManageProfiles();
+      showToast("Profile added!", "success");
+    } else {
+      err.textContent = data.detail || "Failed.";
+    }
+  }
+
+  async function deleteProfile(id) {
+    if (!confirm("Remove this profile?")) return;
+    const status = await apiDeleteProfile(id);
+    if (status === 204) {
+      renderManageProfiles();
+      showToast("Profile removed.");
+    } else {
+      showToast("Cannot remove last profile.", "error");
+    }
+  }
+
+  init();
+  renderProfileDropdown();
+</script>
+</body>
+</html>

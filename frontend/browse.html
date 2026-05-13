@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Obsidian — Browse</title>
+  <link rel="stylesheet" href="static/css/main.css"/>
+</head>
+<body>
+
+<nav class="navbar scrolled" style="background:var(--bg)">
+  <div class="navbar-left">
+    <div class="navbar-logo" onclick="window.location.href='index.html'"
+         style="cursor:pointer">OBSIDIAN</div>
+    <div class="navbar-links">
+      <button class="navbar-link" onclick="window.location.href='index.html'">Home</button>
+      <button class="navbar-link" onclick="filterType('series', null)">TV Shows</button>
+      <button class="navbar-link" onclick="filterType('movie', null)">Movies</button>
+    </div>
+  </div>
+  <div class="navbar-right">
+    <!-- Search bar -->
+    <div style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.5);
+                border:1px solid var(--border);border-radius:4px;padding:6px 12px">
+      <span style="color:var(--text-muted)">🔍</span>
+      <input id="searchInput" type="text" placeholder="Titles, genres..."
+             style="background:none;border:none;color:var(--text);font-size:14px;
+                    font-family:inherit;outline:none;width:200px"
+             oninput="debounceSearch()"
+             onkeydown="if(event.key==='Enter') doSearch()"/>
+    </div>
+    <button onclick="window.location.href='index.html'"
+            style="background:none;border:none;color:var(--text-muted);
+                   font-size:14px;cursor:pointer">← Home</button>
+  </div>
+</nav>
+
+<div class="browse-page">
+
+  <!-- Page title -->
+  <div style="margin-bottom:20px">
+    <div style="font-size:28px;font-weight:800;margin-bottom:4px" id="browseTitle">
+      Browse
+    </div>
+    <div style="font-size:14px;color:var(--text-muted)" id="browseSubtitle"></div>
+  </div>
+
+  <!-- Type filter -->
+  <div class="browse-filters" id="typeFilters">
+    <button class="filter-btn active" onclick="filterType(null, this)">All</button>
+    <button class="filter-btn" onclick="filterType('movie', this)">Movies</button>
+    <button class="filter-btn" onclick="filterType('series', this)">TV Shows</button>
+  </div>
+
+  <!-- Genre filter -->
+  <div class="browse-filters" id="genreFilters" style="margin-bottom:20px"></div>
+
+  <!-- Plan filter -->
+  <div class="browse-filters" style="margin-bottom:28px" id="planFilters">
+    <button class="filter-btn active" onclick="filterPlan(null, this)">All Plans</button>
+    <button class="filter-btn" onclick="filterPlan('free', this)">Free</button>
+    <button class="filter-btn" onclick="filterPlan('basic', this)">Basic+</button>
+    <button class="filter-btn" onclick="filterPlan('standard', this)">Standard+</button>
+    <button class="filter-btn" onclick="filterPlan('premium', this)">Premium</button>
+  </div>
+
+  <!-- Results -->
+  <div id="browseLoader" class="loader"><div class="spinner"></div></div>
+  <div id="browseGrid" class="browse-grid" style="display:none"></div>
+  <div id="browseEmpty" class="empty" style="display:none">
+    <div class="empty-icon">🎬</div>
+    <h3>Nothing found</h3>
+    <p>Try a different search or filter.</p>
+  </div>
+
+  <!-- My List view -->
+  <div id="myListView" style="display:none">
+    <div style="font-size:22px;font-weight:700;margin-bottom:16px">My List</div>
+    <div id="myListGrid" class="browse-grid"></div>
+    <div id="myListEmpty" class="empty" style="display:none">
+      <div class="empty-icon">📋</div>
+      <h3>Your list is empty</h3>
+      <p>Add content by clicking + on any title.</p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="static/js/api.js"></script>
+<script>
+  if (!isLoggedIn()) window.location.href = "login.html";
+
+  const params      = new URLSearchParams(window.location.search);
+  const initType    = params.get("type");
+  const initGenre   = params.get("genre");
+  const showWatchlist = params.get("watchlist");
+
+  let activeType  = initType || null;
+  let activeGenre = initGenre || null;
+  let activePlan  = null;
+  let searchQuery = "";
+  let debounceTimer = null;
+
+  // --- Init ||||||||||||||
+  async function init() {
+    if (showWatchlist) {
+      loadMyList();
+      return;
+    }
+
+    // Load genres for filter bar
+    const [, genres] = await apiGetGenres();
+    if (Array.isArray(genres) && genres.length) {
+      document.getElementById("genreFilters").innerHTML =
+        genres.map(g => `
+          <button class="filter-btn ${g.name === activeGenre ? 'active' : ''}"
+                  onclick="filterGenre('${g.name}', this)">
+            ${g.name}
+          </button>`).join("");
+    }
+
+    // Set type filter active state
+    if (activeType) {
+      document.querySelectorAll("#typeFilters .filter-btn").forEach(btn => {
+        btn.classList.toggle("active",
+          btn.textContent.trim().toLowerCase() === activeType ||
+          (activeType === "movie"  && btn.textContent.trim() === "Movies") ||
+          (activeType === "series" && btn.textContent.trim() === "TV Shows")
+        );
+      });
+    }
+
+    updateTitle();
+    loadContent();
+  }
+
+  // --- Load content ----------------
+  async function loadContent() {
+    document.getElementById("browseLoader").style.display  = "flex";
+    document.getElementById("browseGrid").style.display    = "none";
+    document.getElementById("browseEmpty").style.display   = "none";
+    document.getElementById("myListView").style.display    = "none";
+
+    const params = {};
+    if (activeType)  params.content_type = activeType;
+    if (activeGenre) params.genre        = activeGenre;
+    if (searchQuery) params.search       = searchQuery;
+
+    const [, contents] = await apiGetContent(params);
+
+    document.getElementById("browseLoader").style.display = "none";
+
+    let filtered = Array.isArray(contents) ? contents : [];
+
+    // Plan filter (client-side since backend doesn't have this param)
+    if (activePlan) {
+      const planOrder = { free: 0, basic: 1, standard: 2, premium: 3 };
+      const targetRank = planOrder[activePlan] || 0;
+      filtered = filtered.filter(c => (planOrder[c.min_plan] || 0) === targetRank);
+    }
+
+    if (!filtered.length) {
+      document.getElementById("browseEmpty").style.display = "block";
+      return;
+    }
+
+    document.getElementById("browseGrid").style.display = "grid";
+    document.getElementById("browseGrid").innerHTML     =
+      filtered.map(c => contentCardHTML(c)).join("");
+  }
+
+  // --- My List ---------------------
+  async function loadMyList() {
+    document.getElementById("browseLoader").style.display = "none";
+    document.getElementById("myListView").style.display   = "block";
+    document.getElementById("browseTitle").textContent    = "My List";
+    document.getElementById("browseSubtitle").textContent = "";
+
+    // Hide filters
+    document.getElementById("typeFilters").style.display   = "none";
+    document.getElementById("genreFilters").style.display  = "none";
+    document.getElementById("planFilters").style.display   = "none";
+
+    const [, watchlist] = await apiGetWatchlist();
+
+    if (!Array.isArray(watchlist) || !watchlist.length) {
+      document.getElementById("myListEmpty").style.display = "block";
+      return;
+    }
+
+    document.getElementById("myListGrid").innerHTML =
+      watchlist.map(c => contentCardHTML(c)).join("");
+  }
+
+  // --- Filters ---------------------
+  function filterType(type, btn) {
+    activeType = type;
+    if (btn) {
+      document.querySelectorAll("#typeFilters .filter-btn")
+        .forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+    updateTitle();
+    loadContent();
+  }
+
+  function filterGenre(genre, btn) {
+    activeGenre = activeGenre === genre ? null : genre;
+    document.querySelectorAll("#genreFilters .filter-btn")
+      .forEach(b => b.classList.remove("active"));
+    if (activeGenre) btn.classList.add("active");
+    updateTitle();
+    loadContent();
+  }
+
+  function filterPlan(plan, btn) {
+    activePlan = activePlan === plan ? null : plan;
+    document.querySelectorAll("#planFilters .filter-btn")
+      .forEach(b => b.classList.remove("active"));
+    if (!activePlan) {
+      document.querySelector("#planFilters .filter-btn").classList.add("active");
+    } else {
+      btn.classList.add("active");
+    }
+    loadContent();
+  }
+
+  function updateTitle() {
+    const parts = [];
+    if (activeType === "movie")  parts.push("Movies");
+    if (activeType === "series") parts.push("TV Shows");
+    if (activeGenre)             parts.push(activeGenre);
+    if (searchQuery)             parts.push(`"${searchQuery}"`);
+
+    document.getElementById("browseTitle").textContent =
+      parts.length ? parts.join(" · ") : "Browse";
+
+    document.getElementById("browseSubtitle").textContent =
+      activeGenre ? `${activeGenre} content` : "";
+  }
+
+  // --- Search ----====
+  function debounceSearch() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(doSearch, 400);
+  }
+
+  function doSearch() {
+    searchQuery = document.getElementById("searchInput").value.trim();
+    updateTitle();
+    loadContent();
+  }
+
+  init();
+</script>
+</body>
+</html>

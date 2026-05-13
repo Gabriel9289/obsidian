@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Obsidian</title>
+  <link rel="stylesheet" href="static/css/main.css"/>
+</head>
+<body>
+<div class="auth-page">
+  <div class="auth-logo-top">OBSIDIAN</div>
+
+  <div class="auth-card" id="loginCard">
+    <div class="auth-title">Sign In</div>
+    <input class="auth-input" id="loginEmail"    type="email"
+           placeholder="Email address"/>
+    <input class="auth-input" id="loginPassword" type="password"
+           placeholder="Password"
+           onkeydown="if(event.key==='Enter') doLogin()"/>
+    <div class="auth-error" id="loginError"></div>
+    <button class="btn btn-primary" style="width:100%;font-size:16px;padding:14px"
+            onclick="doLogin()">Sign In</button>
+    <div class="auth-switch">
+      New to Obsidian?
+      <button onclick="switchView('register')">Sign up now.</button>
+    </div>
+  </div>
+
+  <div class="auth-card" id="registerCard" style="display:none">
+    <div class="auth-title">Sign Up</div>
+    <input class="auth-input" id="regEmail"    type="email"
+           placeholder="Email address"/>
+    <input class="auth-input" id="regPassword" type="password"
+           placeholder="Create a password"
+           onkeydown="if(event.key==='Enter') doRegister()"/>
+    <div class="auth-error" id="registerError"></div>
+    <button class="btn btn-primary" style="width:100%;font-size:16px;padding:14px"
+            onclick="doRegister()">Get Started</button>
+    <div class="auth-switch">
+      Already have an account?
+      <button onclick="switchView('login')">Sign in.</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="static/js/api.js"></script>
+<script>
+  if (isLoggedIn()) window.location.href = "index.html";
+
+  function switchView(v) {
+    document.getElementById("loginCard").style.display    = v === "login"    ? "block" : "none";
+    document.getElementById("registerCard").style.display = v === "register" ? "block" : "none";
+  }
+
+  async function doLogin() {
+    const email    = document.getElementById("loginEmail").value.trim();
+    const password = document.getElementById("loginPassword").value;
+    const err      = document.getElementById("loginError");
+    err.textContent = "";
+    if (!email || !password) { err.textContent = "Fill in all fields."; return; }
+
+    const [status, data] = await apiLogin(email, password);
+    if (status === 200) {
+      setToken(data.access_token);
+      setUser(data.user);
+      window.location.href = "index.html";
+    } else {
+      err.textContent = data.detail || "Login failed.";
+    }
+  }
+
+  async function doRegister() {
+    const email    = document.getElementById("regEmail").value.trim();
+    const password = document.getElementById("regPassword").value;
+    const err      = document.getElementById("registerError");
+    err.textContent = "";
+    if (!email || !password) { err.textContent = "Fill in all fields."; return; }
+
+    const [status, data] = await apiRegister(email, password);
+    if (status === 201) {
+      setToken(data.access_token);
+      setUser(data.user);
+      window.location.href = "index.html";
+    } else {
+      err.textContent = data.detail || "Registration failed.";
+    }
+  }
+</script>
+</body>
+</html>
